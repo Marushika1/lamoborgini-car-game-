@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lamborghini Racing Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+        }
+
+        .container {
+            text-align: center;
+        }
+
+        h1 {
+            color: #FFD700;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 8px rgba(255, 215, 0, 0.5);
+            font-size: 36px;
+            letter-spacing: 2px;
+        }
+
+        .game-info {
+            color: white;
+            margin-bottom: 15px;
+            font-size: 14px;
+        }
+
+        canvas {
+            border: 4px solid #FFD700;
+            background: linear-gradient(to bottom, #87CEEB 0%, #E0F6FF 50%, #90EE90 100%);
+            display: block;
+            box-shadow: 0 0 30px rgba(255, 215, 0, 0.6);
+            cursor: none;
+        }
+
+        .stats {
+            display: flex;
+            justify-content: space-around;
+            margin-top: 15px;
+            color: white;
+            font-size: 18px;
+            font-weight: bold;
+            text-shadow: 1px 1px 3px rgba(0, 0, 0, 0.8);
+        }
+
+        .stat-item {
+            background: rgba(255, 215, 0, 0.1);
+            padding: 10px 20px;
+            border-radius: 5px;
+            border: 2px solid #FFD700;
+        }
+
+        .controls {
+            color: #FFD700;
+            margin-top: 15px;
+            font-size: 13px;
+            background: rgba(0, 0, 0, 0.5);
+            padding: 15px;
+            border-radius: 5px;
+            border: 2px solid #FFD700;
+        }
+
+        .controls p {
+            margin: 5px 0;
+        }
+
+        button {
+            margin-top: 15px;
+            padding: 12px 40px;
+            font-size: 16px;
+            background: linear-gradient(135deg, #FFD700 0%, #FFA500 100%);
+            color: #1a1a2e;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: all 0.3s;
+            font-weight: bold;
+            display: none;
+        }
+
+        button:hover {
+            transform: scale(1.05);
+            box-shadow: 0 0 20px rgba(255, 215, 0, 0.8);
+        }
+
+        button:active {
+            transform: scale(0.98);
+        }
+
+        #gameOverMessage {
+            display: none;
+            color: #FF4444;
+            font-size: 32px;
+            font-weight: bold;
+            margin-top: 10px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.8);
+        }
+
+        .power-up-info {
+            color: #00FF00;
+            font-size: 12px;
+            margin-top: 5px;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🏎️ LAMBORGHINI RACING 🏎️</h1>
+        <div class="game-info">
+            <span id="levelDisplay">Level: 1</span> | 
+            <span id="speedDisplay">Speed: 0 km/h</span>
+        </div>
+        <canvas id="gameCanvas" width="500" height="700"></canvas>
+        
+        <div class="stats">
+            <div class="stat-item">Score: <span id="score">0</span></div>
+            <div class="stat-item">Lives: <span id="lives">3</span></div>
+            <div class="stat-item">Combo: <span id="combo">0</span>x</div>
+        </div>
+
+        <div class="power-up-info">
+            💎 = +100 pts | ⚡ = Speed Boost | 🛡️ = Shield
+        </div>
+
+        <div id="gameOverMessage"></div>
+
+        <div class="controls">
+            <p>⬅️ LEFT ARROW or A - Move Left</p>
+            <p>➡️ RIGHT ARROW or D - Move Right</p>
+            <p>SPACE - Nitro Boost (when available)</p>
+            <p>🎯 Avoid Red Cars | Collect Items | Stay Alive!</p>
+        </div>
+        <button id="restartBtn">RESTART GAME</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Game variables
+        let gameRunning = true;
+        let score = 0;
+        let lives = 3;
+        let level = 1;
+        let combo = 0;
+        let playerSpeed = 0;
+        let nitroAvailable = false;
+        let nitroActive = false;
+        let shieldActive = false;
+        let shieldTimer = 0;
+
+        // Player Lamborghini
+        const player = {
+            x: canvas.width / 2 - 25,
+            y: canvas.height - 100,
+            width: 50,
+            height: 70,
+            speed: 6,
+            dx: 0,
+            color: '#FFD700'
+        };
+
+        let obstacles = [];
+        let powerUps = [];
+        let particles = [];
+
+        // Keyboard input
+        const keys = {};
+        window.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+            if (e.key === ' ' && nitroAvailable && gameRunning) {
+                e.preventDefault();
+                activateNitro();
+            }
+        });
+        window.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        // Draw Lamborghini player car
+        function drawPlayer() {
+            ctx.save();
+
+            // Shield effect
+            if (shieldActive) {
+                ctx.strokeStyle = 'rgba(0, 255, 255, 0.8)';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(player.x + player.width / 2, player.y + player.height / 2, player.width, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+
+            // Nitro effect
+            if (nitroActive) {
+                ctx.fillStyle = 'rgba(255, 100, 0, 0.5)';
+                ctx.fillRect(player.x - 10, player.y + player.height, 70, 30);
+                ctx.fillStyle = 'rgba(255, 200, 0, 0.7)';
+                ctx.fillRect(player.x - 5, player.y + player.height + 5, 60, 15);
+            }
+
+            // Main body (Yellow Lamborghini)
+            ctx.fillStyle = player.color;
+            ctx.beginPath();
+            ctx.moveTo(player.x + 25, player.y);
+            ctx.lineTo(player.x + 45, player.y + 20);
+            ctx.lineTo(player.x + 50, player.y + 50);
+            ctx.lineTo(player.x + 25, player.y + 70);
+            ctx.lineTo(player.x, player.y + 50);
+            ctx.lineTo(player.x + 5, player.y + 20);
+            ctx.closePath();
+            ctx.fill();
+
+            // Windows
+            ctx.fillStyle = '#00DDFF';
+            ctx.fillRect(player.x + 10, player.y + 15, 15, 15);
+            ctx.fillRect(player.x + 25, player.y + 15, 15, 15);
+
+            // Stripes (Lamborghini style)
+            ctx.strokeStyle = '#000';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(player.x + 25, player.y + 35);
+            ctx.lineTo(player.x + 25, player.y + 65);
+            ctx.stroke();
+
+            // Wheels
+            ctx.fillStyle = '#333';
+            ctx.beginPath();
+            ctx.arc(player.x + 12, player.y + 55, 6, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(player.x + 38, player.y + 55, 6, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        // Draw obstacle car
+        function drawObstacle(obstacle) {
+            ctx.fillStyle = obstacle.color;
+            ctx.beginPath();
+            ctx.moveTo(obstacle.x + 20, obstacle.y);
+            ctx.lineTo(obstacle.x + 40, obstacle.y + 15);
+            ctx.lineTo(obstacle.x + 40, obstacle.y + 45);
+            ctx.lineTo(obstacle.x + 20, obstacle.y + 60);
+            ctx.lineTo(obstacle.x, obstacle.y + 45);
+            ctx.lineTo(obstacle.x, obstacle.y + 15);
+            ctx.closePath();
+            ctx.fill();
+
+            // Windows
+            ctx.fillStyle = '#87CEEB';
+            ctx.fillRect(obstacle.x + 8, obstacle.y + 12, 12, 12);
+            ctx.fillRect(obstacle.x + 20, obstacle.y + 12, 12, 12);
+
+            // Wheels
+            ctx.fillStyle = '#000';
+            ctx.beginPath();
+            ctx.arc(obstacle.x + 10, obstacle.y + 40, 4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.arc(obstacle.x + 30, obstacle.y + 40, 4, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        // Draw power-up
+        function drawPowerUp(powerUp) {
+            ctx.save();
+            ctx.font = '20px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+
+            // Glow effect
+            ctx.shadowBlur = 10;
+            ctx.shadowColor = powerUp.icon === '💎' ? 'cyan' : powerUp.icon === '⚡' ? 'orange' : 'lime';
+
+            ctx.fillText(powerUp.icon, powerUp.x + powerUp.width / 2, powerUp.y + powerUp.height / 2);
+            ctx.restore();
+        }
+
+        // Draw particles
+        function drawParticles() {
+            particles.forEach((p, index) => {
+                ctx.fillStyle = p.color;
+                ctx.globalAlpha = p.life / p.maxLife;
+                ctx.fillRect(p.x, p.y, p.size, p.size);
+                ctx.globalAlpha = 1;
+            });
+        }
+
+        // Create particle effect
+        function createParticles(x, y, color) {
+            for (let i = 0; i < 8; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * 4,
+                    vy: (Math.random() - 0.5) * 4,
+                    size: Math.random() * 4 + 2,
+                    color: color,
+                    life: 30,
+                    maxLife: 30
+                });
+            }
+        }
+
+        // Create obstacle
+        function createObstacle() {
+            const lanes = [40, 130, 220, 310, 400];
+            const randomLane = lanes[Math.floor(Math.random() * lanes.length)];
+            const colors = ['#FF4444', '#FF6666', '#CC0000', '#FF3333'];
+            
+            obstacles.push({
+                x: randomLane,
+                y: -70,
+                width: 40,
+                height: 70,
+                speed: 4 + (level * 0.8),
+                color: colors[Math.floor(Math.random() * colors.length)]
+            });
+        }
+
+        // Create power-up
+        function createPowerUp() {
+            const lanes = [40, 130, 220, 310, 400];
+            const randomLane = lanes[Math.floor(Math.random() * lanes.length)];
+            const types = ['💎', '⚡', '🛡️'];
+            const type = types[Math.floor(Math.random() * types.length)];
+
+            powerUps.push({
+                x: randomLane,
+                y: -30,
+                width: 30,
+                height: 30,
+                speed: 4 + (level * 0.8),
+                type: type,
+                icon: type
+            });
+        }
+
+        // Update player
+        function updatePlayer() {
+            if (keys['ArrowLeft'] || keys['a'] || keys['A']) {
+                player.dx = -player.speed;
+            } else if (keys['ArrowRight'] || keys['d'] || keys['D']) {
+                player.dx = player.speed;
+            } else {
+                player.dx = 0;
+            }
+
+            player.x += player.dx;
+
+            // Boundary detection
+            if (player.x < 0) player.x = 0;
+            if (player.x + player.width > canvas.width) player.x = canvas.width - player.width;
+
+            // Update speed display
+            playerSpeed = Math.abs(player.dx) * 30;
+
+            // Shield timer
+            if (shieldActive) {
+                shieldTimer--;
+                if (shieldTimer <= 0) {
+                    shieldActive = false;
+                }
+            }
+
+            // Nitro deactivate
+            if (nitroActive) {
+                player.speed = 12;
+                playerSpeed = 150;
+            } else {
+                player.speed = 6;
+            }
+        }
+
+        // Update obstacles
+        function updateObstacles() {
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                obstacles[i].y += obstacles[i].speed;
+
+                if (obstacles[i].y > canvas.height) {
+                    obstacles.splice(i, 1);
+                    score += 10 * combo;
+                    combo++;
+                    if (score % 200 === 0) {
+                        level++;
+                        nitroAvailable = true;
+                    }
+                }
+            }
+        }
+
+        // Update power-ups
+        function updatePowerUps() {
+            for (let i = powerUps.length - 1; i >= 0; i--) {
+                powerUps[i].y += powerUps[i].speed;
+
+                if (powerUps[i].y > canvas.height) {
+                    powerUps.splice(i, 1);
+                }
+            }
+        }
+
+        // Update particles
+        function updateParticles() {
+            for (let i = particles.length - 1; i >= 0; i--) {
+                particles[i].x += particles[i].vx;
+                particles[i].y += particles[i].vy;
+                particles[i].life--;
+
+                if (particles[i].life <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+        }
+
+        // Collision detection
+        function isColliding(rect1, rect2) {
+            return rect1.x < rect2.x + rect2.width &&
+                   rect1.x + rect1.width > rect2.x &&
+                   rect1.y < rect2.y + rect2.height &&
+                   rect1.y + rect1.height > rect2.y;
+        }
+
+        // Check collisions
+        function checkCollisions() {
+            // Check obstacle collisions
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                if (isColliding(player, obstacles[i])) {
+                    createParticles(obstacles[i].x + 20, obstacles[i].y + 35, '#FF4444');
+                    if (shieldActive) {
+                        shieldActive = false;
+                        obstacles.splice(i, 1);
+                    } else {
+                        lives--;
+                        combo = 0;
+                        obstacles.splice(i, 1);
+                        if (lives <= 0) {
+                            endGame();
+                        }
+                    }
+                }
+            }
+
+            // Check power-up collisions
+            for (let i = powerUps.length - 1; i >= 0; i--) {
+                if (isColliding(player, powerUps[i])) {
+                    const powerUp = powerUps[i];
+                    createParticles(powerUp.x + 15, powerUp.y + 15, '#FFD700');
+
+                    if (powerUp.type === '💎') {
+                        score += 100;
+                    } else if (powerUp.type === '⚡') {
+                        nitroActive = true;
+                        setTimeout(() => { nitroActive = false; }, 5000);
+                    } else if (powerUp.type === '🛡️') {
+                        shieldActive = true;
+                        shieldTimer = 300;
+                    }
+
+                    powerUps.splice(i, 1);
+                }
+            }
+        }
+
+        // Activate nitro
+        function activateNitro() {
+            nitroActive = true;
+            nitroAvailable = false;
+            createParticles(player.x + 25, player.y + 70, '#FFA500');
+            setTimeout(() => {
+                nitroActive = false;
+            }, 3000);
+        }
+
+        // Draw background
+        function drawBackground() {
+            ctx.fillStyle = '#87CEEB';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Road
+            ctx.fillStyle = '#333';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Road edges
+            ctx.fillStyle = '#FFF';
+            ctx.fillRect(0, 0, 5, canvas.height);
+            ctx.fillRect(canvas.width - 5, 0, 5, canvas.height);
+
+            // Center line (dashed)
+            ctx.strokeStyle = '#FFD700';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([20, 15]);
+            ctx.beginPath();
+            ctx.moveTo(canvas.width / 2, 0);
+            ctx.lineTo(canvas.width / 2, canvas.height);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Lane dividers
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+            ctx.lineWidth = 2;
+            for (let i = 1; i < 5; i++) {
+                ctx.beginPath();
+                ctx.moveTo(i * 100, 0);
+                ctx.lineTo(i * 100, canvas.height);
+                ctx.stroke();
+            }
+        }
+
+        // End game
+        function endGame() {
+            gameRunning = false;
+            document.getElementById('gameOverMessage').innerHTML = `
+                🏁 GAME OVER! 🏁<br>
+                Final Score: ${score}<br>
+                Level Reached: ${level}
+            `;
+            document.getElementById('gameOverMessage').style.display = 'block';
+            document.getElementById('restartBtn').style.display = 'block';
+        }
+
+        // Restart game
+        document.getElementById('restartBtn').addEventListener('click', () => {
+            location.reload();
+        });
+
+        // Spawn management
+        let obstacleCounter = 0;
+        let powerUpCounter = 0;
+
+        function gameLoop() {
+            drawBackground();
+
+            if (gameRunning) {
+                updatePlayer();
+                updateObstacles();
+                updatePowerUps();
+                updateParticles();
+                checkCollisions();
+
+                // Spawn obstacles
+                obstacleCounter++;
+                if (obstacleCounter > Math.max(30 - level, 15)) {
+                    createObstacle();
+                    obstacleCounter = 0;
+                }
+
+                // Spawn power-ups
+                powerUpCounter++;
+                if (powerUpCounter > 200) {
+                    createPowerUp();
+                    powerUpCounter = 0;
+                }
+            }
+
+            // Draw everything
+            obstacles.forEach(obstacle => drawObstacle(obstacle));
+            powerUps.forEach(powerUp => drawPowerUp(powerUp));
+            drawParticles();
+            drawPlayer();
+
+            // Update UI
+            document.getElementById('score').textContent = score;
+            document.getElementById('lives').textContent = lives;
+            document.getElementById('combo').textContent = combo;
+            document.getElementById('levelDisplay').textContent = `Level: ${level}`;
+            document.getElementById('speedDisplay').textContent = `Speed: ${Math.round(playerSpeed)} km/h`;
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Start game
+        gameLoop();
+    </script>
+</body>
+</html>
